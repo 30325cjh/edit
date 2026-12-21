@@ -2,7 +2,8 @@ import json, os, sys, subprocess, tempfile, urllib.request, urllib.parse, webbro
 from dataclasses import dataclass, asdict
 from pathlib import Path
 import imageio_ffmpeg
-from PySide6.QtCore import Qt, QUrl, QSettings
+from PySide6.QtCore import Qt, QUrl, QSettings, QTimer
+from updater import APP_VERSION, ReleaseChecker, UpdateDownloader, launch_replacement
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import *
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
@@ -28,12 +29,23 @@ class Editor(QMainWindow):
         self.audio = QAudioOutput(self)
         self.player.setAudioOutput(self.audio)
         self.build_ui()
+        self.update_checker = None
+        self.update_downloader = None
+        self.update_progress = None
+        if getattr(sys, "frozen", False):
+            QTimer.singleShot(2500, lambda: self.check_for_updates(silent=True))
 
     def build_ui(self):
         self.setStyleSheet("QWidget,QMainWindow{background:#17191f;color:#eee} QPushButton{background:#343a49;padding:8px;border-radius:5px} QListWidget,QTextEdit,QLineEdit{background:#101319;padding:6px}")
         root=QWidget(); layout=QVBoxLayout(root); top=QHBoxLayout()
         title=QLabel("GEMINI VIDEO STUDIO"); title.setStyleSheet("color:#a99cff;font-size:20px;font-weight:bold")
         top.addWidget(title); top.addStretch()
+        version_label = QLabel("버전 " + APP_VERSION)
+        version_label.setStyleSheet("color:#999;font-size:11px")
+        top.addWidget(version_label)
+        update_button = QPushButton("업데이트 확인")
+        update_button.clicked.connect(self.check_for_updates)
+        top.addWidget(update_button)
         for label,fn in [("프로젝트 저장",self.save_project),("프로젝트 열기",self.load_project),("MP4 내보내기",self.export_video)]:
             b=QPushButton(label); b.clicked.connect(fn); top.addWidget(b)
         layout.addLayout(top); split=QSplitter(Qt.Horizontal)
@@ -66,6 +78,74 @@ class Editor(QMainWindow):
             b=QPushButton(label); b.clicked.connect(fn); buttons.addWidget(b)
         av.addLayout(buttons); self.dock.setWidget(ai); self.addDockWidget(Qt.RightDockWidgetArea,self.dock); self.dock.hide()
         action=QAction("Gemini 패널 열기/닫기",self); action.triggered.connect(lambda:self.dock.setVisible(not self.dock.isVisible())); self.menuBar().addAction(action)
+
+    def check_for_updates(self, checked=False, silent=False):
+        if not getattr(sys, "frozen", False):
+            if not silent:
+                QMessageBox.information(self, "업데이트", "자동 업데이트는 설치된 Windows 앱에서 사용할 수 있습니다.")
+            return
+        if self.update_checker and self.update_checker.isRunning():
+            return
+        self._silent_update_check = silent
+        self.update_checker = ReleaseChecker(APP_VERSION, self)
+        self.update_checker.completed_check.connect(self.on_update_check_complete)
+        self.update_checker.failed.connect(self.on_update_check_failed)
+        self.update_checker.start()
+
+    def on_update_check_complete(self, result):
+        silent = getattr(self, "_silent_update_check", False)
+        if not result.get("update"):
+            if not silent:
+                QMessageBox.information(self, "업데이트", "현재 최신 버전입니다.")
+            return
+        version = result.get("version", "새 버전")
+        answer = QMessageBox.question(
+            self,
+            "업데이트 발견",
+            "새 버전 %s이(가) 있습니다. 지금 다운로드하고 업데이트할까요?\\n\\n현재 버전: %s" % (version, APP_VERSION),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if answer == QMessageBox.Yes:
+            self.start_update_download(result["download_url"])
+
+    def on_update_check_failed(self, message):
+        if not getattr(self, "_silent_update_check", False):
+            QMessageBox.warning(self, "업데이트 확인 실패", message)
+
+    def start_update_download(self, download_url):
+        self.update_progress = QProgressDialog("업데이트 파일 다운로드 중...", "", 0, 100, self)
+        self.update_progress.setWindowTitle("Gemini Video Studio 업데이트")
+        self.update_progress.setCancelButton(None)
+        self.update_progress.setWindowModality(Qt.WindowModal)
+        self.update_progress.setValue(0)
+        self.update_downloader = UpdateDownloader(download_url, self)
+        self.update_downloader.progress.connect(self.update_progress.setValue)
+        self.update_downloader.ready.connect(self.on_update_download_ready)
+        self.update_downloader.failed.connect(self.on_update_download_failed)
+        self.update_downloader.start()
+
+    def on_update_download_ready(self, stage_dir, work_dir):
+        if self.update_progress:
+            self.update_progress.close()
+        try:
+            if not getattr(sys, "frozen", False):
+                raise RuntimeError("설치된 앱에서만 업데이트를 적용할 수 있습니다.")
+            install_dir = Path(sys.executable).resolve().parent
+            launch_replacement(stage_dir, work_dir, install_dir, os.getpid())
+            QMessageBox.information(
+                self,
+                "업데이트 준비 완료",
+                "앱을 종료하면 업데이트가 적용되고 새 버전이 자동으로 실행됩니다.",
+            )
+            QApplication.quit()
+        except Exception as exc:
+            QMessageBox.critical(self, "업데이트 적용 실패", str(exc))
+
+    def on_update_download_failed(self, message):
+        if self.update_progress:
+            self.update_progress.close()
+        QMessageBox.critical(self, "업데이트 다운로드 실패", message)
 
     def add_media(self):
         paths,_=QFileDialog.getOpenFileNames(self,"미디어 가져오기","","Media (*.mp4 *.mov *.mkv *.avi *.webm *.mp3 *.wav *.m4a)")
