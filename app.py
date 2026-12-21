@@ -56,7 +56,7 @@ pad.addEventListener('pointerdown',e=>{
   e.preventDefault();pad.setPointerCapture(e.pointerId);
   active.set(e.pointerId,{x:e.clientX,y:e.clientY,type:e.pointerType});
   if(active.size===1){last={x:e.clientX,y:e.clientY};moved=false;dragging=false;}
-  else if(active.size===2){twoMoved=false;twoStart={y:[...active.values()].reduce((a,p)=>a+p.y,0)/2};if(dragging){send({type:'up'});dragging=false;}}
+  else if(active.size===2){multiGesture=true;twoMoved=false;twoStart={y:[...active.values()].reduce((a,p)=>a+p.y,0)/2};if(dragging){send({type:'up'});dragging=false;}}
   pad.classList.add('active');
 });
 pad.addEventListener('pointermove',e=>{
@@ -65,7 +65,7 @@ pad.addEventListener('pointermove',e=>{
   active.set(e.pointerId,{x:e.clientX,y:e.clientY,type:e.pointerType});
   if(active.size>=2){
     twoMoved=twoMoved||Math.abs(dy)>2||Math.abs(dx)>2;
-    if(twoStart){const avg=[...active.values()].reduce((a,p)=>a+p.y,0)/active.size;const delta=twoStart.y-avg;if(Math.abs(delta)>1){send({type:'scroll',dy:delta});twoStart.y=avg;}}
+    if(twoStart){const avg=[...active.values()].reduce((a,p)=>a+p.y,0)/active.size;const delta=twoStart.y-avg;if(Math.abs(delta)>1){scrollRemainder+=delta;const steps=Math.trunc(scrollRemainder/18);if(steps!==0){send({type:'scroll',dy:steps*18});scrollRemainder-=steps*18;}twoStart.y=avg;}}
     return;
   }
   if(!last)return;
@@ -77,17 +77,14 @@ pad.addEventListener('pointermove',e=>{
   last={x:e.clientX,y:e.clientY};
 });
 pad.addEventListener('pointerup',e=>{
-  const count=active.size;
   active.delete(e.pointerId);
-  if(count===1){
-    if(dragging)send({type:'up'});
+  if(active.size===0){
+    if(multiGesture){if(!twoMoved)send({type:'click',button:'right',clicks:1});}
+    else if(dragging)send({type:'up'});
     else if(!moved){const now=Date.now();send({type:'click',button:'left',clicks:now-lastSingleTap<320?2:1});lastSingleTap=now;}
-    last=null;dragging=false;
-  }else if(count===2 && active.size===0){
-    if(!twoMoved)send({type:'click',button:'right',clicks:1});
-    twoStart=null;
-  }else if(active.size===1){last=null;}
-  if(active.size===0)pad.classList.remove('active');
+    last=null;dragging=false;twoStart=null;multiGesture=false;twoMoved=false;scrollRemainder=0;
+    pad.classList.remove('active');
+  }else if(multiGesture){twoMoved=twoMoved||false;last=null;}
 });
 pad.addEventListener('pointercancel',()=>{active.clear();last=null;dragging=false;twoStart=null;send({type:'up'});pad.classList.remove('active');});
 document.getElementById('left').onclick=()=>send({type:'click',button:'left'});
