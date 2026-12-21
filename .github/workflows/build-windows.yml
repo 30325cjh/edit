@@ -6,28 +6,73 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: pip
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Set build version
+        shell: pwsh
+        run: |
+          $path = "updater.py"
+          $source = Get-Content $path -Raw
+          $source = $source.Replace('APP_VERSION = "dev"', 'APP_VERSION = "v${{ github.run_number }}"')
+          if ($source -notmatch 'APP_VERSION = "v[0-9]+"') {
+            throw "Could not set application build version."
+          }
+          Set-Content -Path $path -Value $source -Encoding utf8
+
       - name: Build executable
         run: pyinstaller --noconfirm --clean --windowed --name GeminiVideoStudio --collect-all PySide6 --collect-all imageio_ffmpeg app.py
+
       - name: Package
         run: Compress-Archive -Path dist/GeminiVideoStudio/* -DestinationPath GeminiVideoStudio-Windows.zip
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload Actions artifact
+        uses: actions/upload-artifact@v4
         with:
           name: GeminiVideoStudio-Windows
           path: GeminiVideoStudio-Windows.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Move latest release tag to this build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ref = "repos/$env:GITHUB_REPOSITORY/git/ref/tags/latest"
+          $null = gh api $ref 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh api --method PATCH $ref -f sha=$env:GITHUB_SHA -F force=true
+          } else {
+            gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/latest -f sha=$env:GITHUB_SHA
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not move the latest release tag."
+          }
+
+      - name: Publish or update latest release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: v${{ github.run_number }}
+          body: "Gemini Video Studio automatic Windows build. Version v${{ github.run_number }}."
+          prerelease: true
+          make_latest: false
+          files: GeminiVideoStudio-Windows.zip
+          overwrite_files: true
+          fail_on_unmatched_files: true
