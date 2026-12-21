@@ -1,4 +1,4 @@
-name: Build Windows App
+name: Build iPad Touchpad for Windows
 
 on:
   push:
@@ -9,70 +9,40 @@ permissions:
   contents: write
 
 jobs:
-  build-windows:
+  build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
-
-      - uses: actions/setup-python@v6
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: pip
-
+          python-version: "3.11"
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Set build version
-        shell: pwsh
+          pip install -r requirements.txt pyinstaller
+      - name: Build EXE
         run: |
-          $path = "updater.py"
-          $source = Get-Content $path -Raw
-          $source = $source.Replace('APP_VERSION = "dev"', 'APP_VERSION = "v${{ github.run_number }}"')
-          if ($source -notmatch 'APP_VERSION = "v[0-9]+"') {
-            throw "Could not set application build version."
-          }
-          Set-Content -Path $path -Value $source -Encoding utf8
-
-      - name: Build executable
-        run: pyinstaller --noconfirm --clean --windowed --name GeminiVideoStudio --collect-all PySide6 --collect-all imageio_ffmpeg app.py
-
+          pyinstaller --noconfirm --clean --onefile --windowed --name iPadTouchpad app.py
       - name: Package
-        run: Compress-Archive -Path dist/GeminiVideoStudio/* -DestinationPath GeminiVideoStudio-Windows.zip
-
-      - name: Upload Actions artifact
+        run: |
+          New-Item -ItemType Directory -Force -Path package | Out-Null
+          Copy-Item dist/iPadTouchpad.exe package/
+          Copy-Item README.md package/
+          Compress-Archive -Path package/* -DestinationPath iPadTouchpad-Windows.zip -Force
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GeminiVideoStudio-Windows
-          path: GeminiVideoStudio-Windows.zip
-          if-no-files-found: error
+          name: iPadTouchpad-Windows
+          path: iPadTouchpad-Windows.zip
           retention-days: 30
-
-      - name: Move latest release tag to this build
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ref = "repos/$env:GITHUB_REPOSITORY/git/ref/tags/latest"
-          $null = gh api $ref 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            gh api --method PATCH $ref -f sha=$env:GITHUB_SHA -F force=true
-          } else {
-            gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/latest -f sha=$env:GITHUB_SHA
-          }
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not move the latest release tag."
-          }
-
-      - name: Publish or update latest release
-        uses: softprops/action-gh-release@v3
+      - name: Publish latest release
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: v${{ github.run_number }}
-          body: "Gemini Video Studio automatic Windows build. Version v${{ github.run_number }}."
+          name: iPad Touchpad latest
           prerelease: true
           make_latest: false
-          files: GeminiVideoStudio-Windows.zip
-          overwrite_files: true
-          fail_on_unmatched_files: true
+          files: iPadTouchpad-Windows.zip
+          body: Windows iPad touchpad app. Download the ZIP, extract it, and run iPadTouchpad.exe.
