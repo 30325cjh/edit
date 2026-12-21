@@ -1,18 +1,23 @@
-# Gemini Video Studio
+# iPad Touchpad
 
-Windows desktop AI-assisted video editor prototype.
+Windows PC에서 실행하고 iPad를 무선 터치패드로 사용하는 앱입니다.
 
-## Automatic updates
+## 사용 방법
+1. Windows에서 `iPadTouchpad.exe`를 실행합니다.
+2. PC와 iPad를 같은 Wi-Fi에 연결합니다.
+3. iPad 카메라로 PC 화면의 QR 코드를 스캔하고 Safari에서 엽니다.
+4. 손가락 또는 Apple Pencil로 화면을 조작합니다.
+5. iPad는 USB-C 케이블로 PC 또는 충전기에 연결해 충전해도 됩니다. 제어 데이터는 Wi-Fi로 전달됩니다.
 
-The packaged Windows app checks the GitHub Releases endpoint when it starts. If a newer build exists, it asks before downloading and applying it. You can also use the **업데이트 확인** button.
+## 제스처
+- 한 손가락 또는 Apple Pencil 이동: 마우스 이동
+- 탭: 왼쪽 클릭
+- 빠르게 두 번 탭: 더블 클릭
+- 움직이기: 드래그
+- 두 손가락 탭: 오른쪽 클릭
+- 두 손가락 위아래 이동: 스크롤
 
-Every successful build on the `main` branch publishes or replaces the `latest` prerelease asset:
-`GeminiVideoStudio-Windows.zip`.
-
-The updater replaces only the application executable and bundled runtime folder. Project files saved elsewhere and the Gemini API key stored in Windows application settings are kept.
-
-## Build
-
-GitHub Actions builds the Windows app from `app.py`, `updater.py`, and `requirements.txt`. The Actions artifact is retained for 30 days; the release asset is used by the in-app updater.
-
-Gemini API key is entered in app settings or read from `JEMINI_API` / `GEMINI_API_KEY` environment variables. Never commit API keys.
+## 참고
+- 이 버전은 Wi-Fi 연결 방식입니다. USB-C 케이블은 충전용으로 사용합니다.
+- 공용 Wi-Fi나 신뢰할 수 없는 네트워크에서는 사용하지 마세요.
+- Windows 방화벽에서 앱의 개인 네트워크 통신을 허용해야 할 수 있습니다.
